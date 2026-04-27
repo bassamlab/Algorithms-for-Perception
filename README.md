@@ -52,10 +52,13 @@ demo_kalman_detection_clustering
 If you use this repository, please cite the corresponding paper(s):
 
 ```bibtex
-@article{your_citation_here,
-  title   = {Title},
-  author  = {Author},
-  journal = {Journal/Conference},
-  year    = {Year}
+@article{schaefer2025lidar,
+  author = {Sch\"afer, Simon and Alrifaee, Bassam and Hashemi, Ehsan},
+  title = {Lidar-based Object Tracking of Traffic Participants with Sensor Nodes in Existing Urban Infrastructure},
+  journal = {Advanced Intelligent Systems},
+  volume = {n/a},
+  number = {n/a},
+  pages = {e202501102},
+  doi = {https://doi.org/10.1002/aisy.202501102}
 }
 ```
