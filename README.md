@@ -3,6 +3,7 @@
 A lightweight collection of perception algorithms published as supplementary material for research papers.
 
 ## Overview
+
 This repository contains reference implementations and experimental modules to support reproducibility and further research.
 
 ## Running the Algorithms
@@ -31,6 +32,17 @@ python detection_and_tracking/demo_existence_probability_evolution.py
 python detection_and_tracking/demo_kalman_detection_clustering.py
 ```
 
+#### Evaluating detection fitters on LUMPI
+
+`evaluation/evaluate_detection.py` benchmarks the detection fitters on the
+[LUMPI dataset](https://data.uni-hannover.de/dataset/lumpi) via the vendored SDK at `vendor/LUMPI-SDK-Python` (git submodule).
+
+```bash
+git submodule update --init
+mkdir -p data/LUMPI && curl -L https://data.uni-hannover.de/vault/ikg/busch/LUMPI/test_data.zip && unzip -j /tmp/test_data.zip -d data/LUMPI
+python evaluation/evaluate_detection.py
+```
+
 ### MATLAB
 
 From the repository root in MATLAB, run:
@@ -49,6 +61,7 @@ demo_kalman_detection_clustering
 ```
 
 ## Citation
+
 If you use this repository, please cite the corresponding paper(s):
 
 ```bibtex

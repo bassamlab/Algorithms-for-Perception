@@ -46,7 +46,9 @@ def helper_fit_detection(points, yaw_prior=np.nan):
         if np.isnan(yaw_prior):
             yaw_candidates = np.linspace(-np.pi / 2.0, np.pi / 2.0, 40)
         else:
-            yaw_candidates = np.linspace(yaw_prior - np.pi * 0.3, yaw_prior + np.pi * 0.3, 20)
+            yaw_candidates = np.linspace(
+                yaw_prior - np.pi * 0.3, yaw_prior + np.pi * 0.3, 20
+            )
 
         best_area = np.inf
         best_yaw = 0.0
@@ -78,7 +80,10 @@ def helper_fit_detection(points, yaw_prior=np.nan):
         width = ymax - ymin
 
         r_mat = np.array(
-            [[np.cos(best_yaw), -np.sin(best_yaw)], [np.sin(best_yaw), np.cos(best_yaw)]],
+            [
+                [np.cos(best_yaw), -np.sin(best_yaw)],
+                [np.sin(best_yaw), np.cos(best_yaw)],
+            ],
             dtype=float,
         )
 
