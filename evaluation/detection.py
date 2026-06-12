@@ -1,19 +1,5 @@
-"""Per-sensor LiDAR fitter benchmark on LUMPI.
-
-Each labelled vehicle observed by each of the LUMPI intersection LiDARs is one
-record. Points from a given sensor are translated into that sensor's local
-frame before fitting -- LSF's closest-corner pivot (`argmin(norm)`) and MOA's
-visibility wedge (`arctan2(y, x)`) are defined in the LiDAR frame in the
-source papers and are silently broken when handed UTM-frame coordinates.
-Translation alone suffices (both are rotation-equivariant around the chosen
-origin) and keeps recovered yaws directly comparable to `pose.heading`.
-
-Metrics: absolute orientation error (deg, pi/2-wrapped), centre error (m),
-length / width error (m, swap-aware), BEV IoU, per-fit runtime (ms).
-
-Configure via env var `LUMPI_ROOT` (default `./data/LUMPI`) and the
-`MEASUREMENT` constant below. M4/M5/M6 have manually-corrected labels
-(`score == 4`).
+"""
+Per-sensor LiDAR fitter benchmark on LUMPI.
 """
 
 import os
@@ -35,7 +21,6 @@ from helper_fit_detection_chrc import helper_fit_detection_chrc  # noqa: E402
 from helper_fit_detection_lsf import helper_fit_detection_lsf  # noqa: E402
 from helper_fit_detection_lsj import helper_fit_detection_lsj  # noqa: E402
 from helper_fit_detection_moa import helper_fit_detection_moa  # noqa: E402
-
 
 FITTERS = {
     "baseline": helper_fit_detection,
@@ -60,12 +45,19 @@ def lidar_origins(parser, measurement_id):
     }
 
 
-def crop_to_box(xy, gt):
-    """Boolean mask of points inside the GT box (BEV)."""
+def crop_to_box(xyz, gt, z_center, z_height, z_margin=0.2):
+    """Boolean mask of points inside the GT box (BEV footprint + z gate)."""
     x, y, yaw, length, width = gt
     c, s = np.cos(-yaw), np.sin(-yaw)
-    rel = (xy - [x, y]) @ np.array([[c, -s], [s, c]]).T
-    return (np.abs(rel[:, 0]) <= length / 2.0) & (np.abs(rel[:, 1]) <= width / 2.0)
+    rel = (xyz[:, :2] - [x, y]) @ np.array([[c, -s], [s, c]]).T
+    z_lo = z_center - z_height / 2.0 - z_margin
+    z_hi = z_center + z_height / 2.0 + z_margin
+    return (
+        (np.abs(rel[:, 0]) <= length / 2.0)
+        & (np.abs(rel[:, 1]) <= width / 2.0)
+        & (xyz[:, 2] >= z_lo)
+        & (xyz[:, 2] <= z_hi)
+    )
 
 
 def abs_yaw_err(fit_yaw, gt_yaw):
@@ -81,11 +73,7 @@ def dim_err(fit_l, fit_w, gt_l, gt_w):
 
 
 def bev_iou(fit, gt):
-    """BEV IoU of two oriented rectangles (x, y, yaw, L, W).
-
-    Translated by the GT centre before cv2: IoU is translation-invariant, but
-    float32 at UTM scale would crush precision.
-    """
+    """BEV IoU of two oriented rectangles (x, y, yaw, L, W)."""
     gx, gy = gt[0], gt[1]
 
     def rect(x, y, yaw, L, W):
@@ -113,7 +101,7 @@ def iter_per_sensor(root, measurement_id, min_points=5):
     for i in range(len(lp.point_cloud_files)):
         if i not in lp.indexOrdered or not lp.read_point_cloud(i):
             continue
-        xy = lp.get_xyz()[:, :2]
+        xyz = lp.get_xyz()[:, :3]
         sensor_ids = lp.get_points_meta()[:, 0].astype(np.int64)
         for pose in lp.indexOrdered[i].values():
             if pose.classId not in VEHICLE_CLASSES or pose.score != 4:
@@ -125,10 +113,10 @@ def iter_per_sensor(root, measurement_id, min_points=5):
                 float(pose.dim[0]),
                 float(pose.dim[1]),
             )
-            inside = crop_to_box(xy, gt)
+            inside = crop_to_box(xyz, gt, float(pose.position[2]), float(pose.dim[2]))
             if not inside.any():
                 continue
-            cluster_utm = xy[inside]
+            cluster_utm = xyz[inside, :2]
             cluster_sids = sensor_ids[inside]
             for sid, origin in origins.items():
                 mask = cluster_sids == sid
@@ -139,11 +127,28 @@ def iter_per_sensor(root, measurement_id, min_points=5):
 
 def evaluate(root, measurement_id):
     metrics = {
-        name: {k: [] for k in ("yaw", "pos", "len", "wid", "iou", "ms")}
+        name: {
+            k: []
+            for k in (
+                "yaw",
+                "pos",
+                "len",
+                "wid",
+                "iou",
+                "ms",
+                "len_bias",
+                "len_alg",
+            )
+        }
         for name in FITTERS
     }
     for cluster_local, gt, origin in iter_per_sensor(root, measurement_id):
         gx, gy, gyaw, gl, gw = gt
+
+        c_g, s_g = np.cos(gyaw), np.sin(gyaw)
+        rel = (cluster_local + origin - [gx, gy]) @ np.array([[c_g, -s_g], [s_g, c_g]])
+        vis_l = float(np.ptp(rel[:, 0]))
+
         for name, fit in FITTERS.items():
             t0 = time.perf_counter()
             det = fit(cluster_local)
@@ -153,6 +158,9 @@ def evaluate(root, measurement_id):
             metrics[name]["yaw"].append(np.rad2deg(abs_yaw_err(det["yaw"], gyaw)))
             metrics[name]["pos"].append(float(np.hypot(x - gx, y - gy)))
             le, we = dim_err(det["length"], det["width"], gl, gw)
+            fl = max(det["length"], det["width"])
+            metrics[name]["len_bias"].append(fl - gl)
+            metrics[name]["len_alg"].append(fl - vis_l)
             metrics[name]["len"].append(le)
             metrics[name]["wid"].append(we)
             metrics[name]["iou"].append(
@@ -163,8 +171,7 @@ def evaluate(root, measurement_id):
 
 def report(metrics):
     print(
-        f"{'fitter':>10}  {'n':>5}  {'yaw(deg)':>10}  {'pos(m)':>8}  "
-        f"{'len(m)':>8}  {'wid(m)':>8}  {'IoU':>6}  {'time(ms)':>9}"
+        f"{'fitter':>10}  {'n':>5}  {'yaw(deg)':>10}  {'pos(m)':>8}  {'len med/p90':>12}  {'len bias':>8}  {'len alg':>8}  {'IoU':>6}  {'time(ms)':>9}"
     )
     for name, m in metrics.items():
         n = len(m["yaw"])
@@ -174,7 +181,8 @@ def report(metrics):
         print(
             f"{name:>10}  {n:>5}  "
             f"{np.mean(m['yaw']):>10.2f}  {np.mean(m['pos']):>8.3f}  "
-            f"{np.mean(m['len']):>8.3f}  {np.mean(m['wid']):>8.3f}  "
+            f"{np.median(m['len']):>6.3f}/{np.percentile(m['len'], 90):>5.2f}  "
+            f"{np.mean(m['len_bias']):>+8.3f}  {np.mean(m['len_alg']):>+8.3f}  "
             f"{np.mean(m['iou']):>6.3f}  {np.mean(m['ms']):>9.3f}"
         )
 

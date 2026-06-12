@@ -12,35 +12,54 @@ import numpy as np
 def helper_fit_detection_chrc(points):
     points = np.asarray(points, dtype=np.float64)
     n = points.shape[0]
+    if n < 3:
+        cx, cy = float(points[:, 0].mean()), float(points[:, 1].mean())
+        return {
+            "type": "box",
+            "x": cx,
+            "y": cy,
+            "yaw": 0.0,
+            "length": 0.1,
+            "width": 0.1,
+            "r": 0.0,
+            "existence": float(1.0 / (1.0 + np.exp(-0.05 * (n - 100.0)))),
+        }
 
     hull = (
         cv2.convexHull(points.astype(np.float32).reshape(-1, 1, 2))
         .reshape(-1, 2)
         .astype(np.float64)
     )
+    if hull.shape[0] < 3:
+        return _fallback(points, n)
     rect = cv2.minAreaRect(hull.astype(np.float32))
     corners = cv2.boxPoints(rect).astype(np.float64)
+
     if cv2.contourArea(corners.astype(np.float32), oriented=True) < 0:
         corners = corners[::-1]
     side0 = corners[1] - corners[0]
     beta = float(np.arctan2(side0[1], side0[0]))
-
     diffs = hull[:, None, :] - hull[None, :, :]
     i, j = np.unravel_index(np.argmax((diffs**2).sum(-1)), diffs.shape[:2])
     pl, ph = hull[i], hull[j]
-
     line = ph - pl
     line_len = np.linalg.norm(line)
+    if line_len < 1e-9:
+        return _fallback(points, n)
     line_unit = line / line_len
     line_normal = np.array([-line[1], line[0]]) / line_len
     d_perp = np.abs((hull - pl) @ line_normal)
     t = (hull - pl) @ line_unit
     d_end = np.maximum(np.minimum(t, line_len - t), 0.0)
-    p3 = hull[int(np.argmax(d_perp - 0.01 * d_end**2))]
+    p3 = hull[int(np.argmax(d_perp - 0.01 * d_end))]
 
     p_med = np.zeros(2)
     for it in range(2):
-        w = np.ones(n) if it == 0 else np.linalg.norm(points - p_med, axis=1)
+        w = (
+            np.ones(n)
+            if it == 0
+            else 1.0 / np.maximum(np.linalg.norm(points - p_med, axis=1), 1e-9)
+        )
         half = w.sum() / 2.0
         ox = np.argsort(points[:, 0])
         oy = np.argsort(points[:, 1])
@@ -59,7 +78,7 @@ def helper_fit_detection_chrc(points):
         if seg_len < 1e-9:
             continue
         n_seg = np.array([-seg[1], seg[0]]) / seg_len
-        dist = abs(n_seg @ (p_med - a))
+        dist = abs(n_seg @ (p_med - a)) / seg_len
         if dist < best:
             best = dist
             line_yaw = float(np.arctan2(seg[1], seg[0]))

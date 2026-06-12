@@ -43,6 +43,16 @@ mkdir -p data/LUMPI && curl -L https://data.uni-hannover.de/vault/ikg/busch/LUMP
 python evaluation/evaluate_detection.py
 ```
 
+#### Visualizing detection fitters on LUMPI
+
+`evaluation/visualize_detection.py` overlays the ground-truth box and every fitter's predicted box on the LUMPI point cloud, frame by frame, using [rerun](https://rerun.io). Toggle fitters on and off from the blueprint panel and scrub the timeline to compare.
+
+```bash
+pip install rerun-sdk
+python evaluation/visualize_detection.py --max-frames 50   # spawn viewer
+python evaluation/visualize_detection.py --save lumpi.rrd  # write recording
+```
+
 ### MATLAB
 
 From the repository root in MATLAB, run:

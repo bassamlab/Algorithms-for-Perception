@@ -6,16 +6,14 @@ try:
     from .helper_draw_bbox import helper_draw_bbox
     from .helper_euclidean_clustering import helper_euclidean_clustering
     from .helper_fit_detection import helper_fit_detection
+    from .helper_kalman_tracker import KalmanTracker
     from .helper_state_to_bbox import helper_state_to_bbox
 except ImportError:
     from helper_draw_bbox import helper_draw_bbox
     from helper_euclidean_clustering import helper_euclidean_clustering
     from helper_fit_detection import helper_fit_detection
+    from helper_kalman_tracker import KalmanTracker
     from helper_state_to_bbox import helper_state_to_bbox
-
-
-def _wrap_angle(a):
-    return np.arctan2(np.sin(a), np.cos(a))
 
 
 def _inside_polygon(points, polygon):
@@ -36,33 +34,7 @@ def main():
     dist_thresh = 0.5
     min_detection_points = 20
 
-    f = np.array(
-        [
-            [1, 0, dt, 0, 0, 0],
-            [0, 1, 0, dt, 0, 0],
-            [0, 0, 1, 0, 0, 0],
-            [0, 0, 0, 1, 0, 0],
-            [0, 0, 0, 0, 1, dt],
-            [0, 0, 0, 0, 0, 1],
-        ],
-        dtype=float,
-    )
-    h = np.array([[1, 0, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0]], dtype=float)
-    r = np.diag([0.2**2, 0.2**2, np.deg2rad(5.0) ** 2])
-
-    q_ax = 0.5
-    q_ay = 0.5
-    q_yaw = 0.2
-    w_noise = np.diag([q_ax, q_ay, q_yaw])
-
-    dt2 = 0.5 * dt**2
-    g = np.array(
-        [[dt2, 0, 0], [0, dt2, 0], [dt, 0, 0], [0, dt, 0], [0, 0, dt2], [0, 0, dt]],
-        dtype=float,
-    )
-    q = g @ w_noise @ g.T
-
-    tracks = []
+    tracker = KalmanTracker(dt=dt, gate=3.0)
 
     plt.figure()
     for t in range(num_frames):
@@ -91,14 +63,12 @@ def main():
 
         clusters = helper_euclidean_clustering(p[:, :2], dist_thresh)
 
-        for track in tracks:
-            track["x"] = f @ track["x"]
-            track["P"] = f @ track["P"] @ f.T + q
+        tracker.predict()
 
         merged_clusters = list(clusters)
         min_points_for_assignment = 10
 
-        for track in tracks:
+        for track in tracker.tracks:
             bbox = helper_state_to_bbox(track["x"], track["L"], track["W"])
             matched = []
 
@@ -121,7 +91,7 @@ def main():
                 continue
 
             yaw_prior = np.nan
-            for track in tracks:
+            for track in tracker.tracks:
                 bbox = helper_state_to_bbox(track["x"], track["L"], track["W"])
                 inside = _inside_polygon(pts, bbox)
                 if np.sum(inside) > min_points_for_assignment:
@@ -130,47 +100,7 @@ def main():
 
             detections.append(helper_fit_detection(pts, yaw_prior))
 
-        for track in tracks:
-            if not detections:
-                continue
-
-            dists = []
-            for det in detections:
-                dx = det["x"] - track["x"][0, 0]
-                dy = det["y"] - track["x"][1, 0]
-                dists.append(np.sqrt(dx**2 + dy**2))
-
-            det_id = int(np.argmin(dists))
-            dm = dists[det_id]
-
-            if dm < 3.0:
-                det = detections[det_id]
-                z_meas = np.array([[det["x"]], [det["y"]], [det["yaw"]]], dtype=float)
-
-                x_pred = track["x"]
-                p_pred = track["P"]
-
-                y_res = z_meas - h @ x_pred
-                y_res[2, 0] = _wrap_angle(y_res[2, 0])
-
-                s = h @ p_pred @ h.T + r
-                k_gain = p_pred @ h.T @ np.linalg.inv(s)
-
-                track["x"] = x_pred + k_gain @ y_res
-                track["P"] = (np.eye(6) - k_gain @ h) @ p_pred
-                track["x"][4, 0] = _wrap_angle(track["x"][4, 0])
-
-                del detections[det_id]
-
-        for det in detections:
-            tracks.append(
-                {
-                    "x": np.array([[det["x"]], [det["y"]], [0.0], [0.0], [det["yaw"]], [0.0]], dtype=float),
-                    "P": np.eye(6, dtype=float),
-                    "L": det["length"],
-                    "W": det["width"],
-                }
-            )
+        tracker.update(detections)
 
         ax1 = plt.subplot(4, 1, 1)
         ax1.scatter(p[:, 0], p[:, 1], s=5, c="k")
@@ -211,7 +141,7 @@ def main():
         ax3.grid(True)
 
         ax4 = plt.subplot(4, 1, 4)
-        for track in tracks:
+        for track in tracker.tracks:
             bbox = helper_state_to_bbox(track["x"], track["L"], track["W"])
             ax4.plot(bbox[:, 0], bbox[:, 1], "r", linewidth=2)
             ax4.plot(track["x"][0, 0], track["x"][1, 0], "rx")
