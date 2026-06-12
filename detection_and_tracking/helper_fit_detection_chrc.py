@@ -13,17 +13,7 @@ def helper_fit_detection_chrc(points):
     points = np.asarray(points, dtype=np.float64)
     n = points.shape[0]
     if n < 3:
-        cx, cy = float(points[:, 0].mean()), float(points[:, 1].mean())
-        return {
-            "type": "box",
-            "x": cx,
-            "y": cy,
-            "yaw": 0.0,
-            "length": 0.1,
-            "width": 0.1,
-            "r": 0.0,
-            "existence": float(1.0 / (1.0 + np.exp(-0.05 * (n - 100.0)))),
-        }
+        return _fallback(points, n)
 
     hull = (
         cv2.convexHull(points.astype(np.float32).reshape(-1, 1, 2))
@@ -78,7 +68,7 @@ def helper_fit_detection_chrc(points):
         if seg_len < 1e-9:
             continue
         n_seg = np.array([-seg[1], seg[0]]) / seg_len
-        dist = abs(n_seg @ (p_med - a)) / seg_len
+        dist = abs(n_seg @ (p_med - a))
         if dist < best:
             best = dist
             line_yaw = float(np.arctan2(seg[1], seg[0]))
@@ -98,6 +88,8 @@ def helper_fit_detection_chrc(points):
             continue
         n_out = np.array([seg[1], -seg[0]]) / seg_len
         d_out = (hull - p1) @ n_out
+        if d_out.max() <= 0:
+            continue
         p_star = hull[int(np.argmax(d_out))]
         foot = p1 + ((p_star - p1) @ seg / seg_len**2) * seg
         delta = p_star - foot
@@ -122,6 +114,20 @@ def helper_fit_detection_chrc(points):
         "yaw": yaw,
         "length": length,
         "width": width,
+        "r": 0.0,
+        "existence": float(1.0 / (1.0 + np.exp(-0.05 * (n - 100.0)))),
+    }
+
+
+def _fallback(pts, n):
+    cx, cy = float(pts[:, 0].mean()), float(pts[:, 1].mean())
+    return {
+        "type": "box",
+        "x": cx,
+        "y": cy,
+        "yaw": 0.0,
+        "length": 0.1,
+        "width": 0.1,
         "r": 0.0,
         "existence": float(1.0 / (1.0 + np.exp(-0.05 * (n - 100.0)))),
     }
