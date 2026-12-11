@@ -1,6 +1,11 @@
 import numpy as np
 import matplotlib.pyplot as plt
 
+try:
+    from .helper_kalman_tracker import motion_matrices, measurement_matrices, predict, update
+except ImportError:
+    from helper_kalman_tracker import motion_matrices, measurement_matrices, predict, update
+
 
 def main():
     dt = 0.1
@@ -19,36 +24,8 @@ def main():
 
     x = np.zeros((6, 1), dtype=float)
     p = np.eye(6, dtype=float)
-
-    h = np.array(
-        [[1, 0, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0]],
-        dtype=float,
-    )
-    r = np.diag([pos_noise**2, pos_noise**2, theta_noise**2])
-
-    f = np.array(
-        [
-            [1, 0, dt, 0, 0, 0],
-            [0, 1, 0, dt, 0, 0],
-            [0, 0, 1, 0, 0, 0],
-            [0, 0, 0, 1, 0, 0],
-            [0, 0, 0, 0, 1, dt],
-            [0, 0, 0, 0, 0, 1],
-        ],
-        dtype=float,
-    )
-
-    q_ax = 0.5
-    q_ay = 0.5
-    q_yaw = 0.2
-    w = np.diag([q_ax, q_ay, q_yaw])
-
-    dt2 = 0.5 * dt**2
-    g = np.array(
-        [[dt2, 0, 0], [0, dt2, 0], [dt, 0, 0], [0, dt, 0], [0, 0, dt2], [0, 0, dt]],
-        dtype=float,
-    )
-    q = g @ w @ g.T
+    f, q = motion_matrices(dt)
+    h, r = measurement_matrices(pos_std=pos_noise, yaw_std=theta_noise)
 
     x_est = np.zeros((6, num_steps), dtype=float)
     z_store = np.zeros((3, num_steps), dtype=float)
@@ -64,15 +41,8 @@ def main():
         )
         z_store[:, k] = z.ravel()
 
-        x_pred = f @ x
-        p_pred = f @ p @ f.T + q
-
-        y = z - h @ x_pred
-        s = h @ p_pred @ h.T + r
-        k_gain = p_pred @ h.T @ np.linalg.inv(s)
-
-        x = x_pred + k_gain @ y
-        p = (np.eye(6) - k_gain @ h) @ p_pred
+        x, p = predict(x, p, f, q)
+        x, p = update(x, p, z, h, r)
 
         x_est[:, k] = x.ravel()
 
