@@ -21,6 +21,7 @@ from helper_fit_detection_chrc import helper_fit_detection_chrc  # noqa: E402
 from helper_fit_detection_lsf import helper_fit_detection_lsf  # noqa: E402
 from helper_fit_detection_lsj import helper_fit_detection_lsj  # noqa: E402
 from helper_fit_detection_moa import helper_fit_detection_moa  # noqa: E402
+from helper_fit_detection_sbca import helper_fit_detection_sbca  # noqa: E402
 
 FITTERS = {
     "baseline": helper_fit_detection,
@@ -28,6 +29,7 @@ FITTERS = {
     "LSF": helper_fit_detection_lsf,
     "LSJ": helper_fit_detection_lsj,
     "MOA": helper_fit_detection_moa,
+    "SBCA": helper_fit_detection_sbca,
 }
 
 LUMPI_ROOT = Path(os.environ.get("LUMPI_ROOT", PROJECT_ROOT / "data" / "LUMPI"))
